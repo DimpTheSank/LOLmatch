@@ -147,11 +147,14 @@ def parse_excel_data(file_source):
         df = pd.read_excel(file_source)
         df.columns = df.columns.str.strip()
 
-        required_cols = ['Team', 'PlayerName', 'Role']
+        # Nhận diện cột tên tuyển thủ (chấp nhận cả 'Player' lẫn 'PlayerName')
+        player_col = 'Player' if 'Player' in df.columns else ('PlayerName' if 'PlayerName' in df.columns else None)
+        
+        required_cols = ['Team', player_col, 'Role']
         stat_cols = ['MEC', 'LAN', 'MAC', 'VIS', 'TF', 'POS', 'CLU', 'SMI', 'COM', 'AGG']
         
-        if any(col not in df.columns for col in required_cols):
-            st.error("❌ File Excel thiếu các cột cơ bản (Team, PlayerName, Role).")
+        if not player_col or any(col not in df.columns for col in ['Team', 'Role']):
+            st.error("❌ File Excel thiếu các cột cơ bản (Team, Player/PlayerName, Role).")
             return None
 
         if 'Year' not in df.columns:
@@ -167,15 +170,39 @@ def parse_excel_data(file_source):
 
         for _, row in df.iterrows():
             role_raw = str(row['Role']).strip().upper()
+            player_name = str(row[player_col]).strip()
             
+            # Xử lý năm (loại bỏ phần thập phân nếu có, ví dụ 2021.0 -> 2021)
+            year_str = str(row['Year']).strip().split('.')[0]
+            
+            # -----------------------------------------------------------
+            # LOGIC TỰ ĐỘNG TÌM HÌNH ẢNH THEO CÚ PHÁP: "2021 faker.png"
+            # -----------------------------------------------------------
             img_path = str(row.get('Image', '')).strip()
+            
+            # Nếu cột Image trong Excel trống hoặc không tồn tại -> Tự quét trong folder assets
             if not img_path or img_path == 'nan':
-                img_path = f"assets/{str(row['PlayerName']).strip().lower()}.png"
+                # Chuẩn hóa tên file: "2021 faker"
+                base_name = f"{year_str} {player_name}".lower()
+                
+                # Thử tìm đuôi .png trước, nếu không có thì thử .jpg / .jpeg
+                possible_paths = [
+                    f"assets/{base_name}.png",
+                    f"assets/{base_name}.jpg",
+                    f"assets/{base_name}.jpeg",
+                    f"assets/{player_name.lower()}.png" # Dự phòng trường hợp file chỉ đặt tên "faker.png"
+                ]
+                
+                img_path = ""
+                for path in possible_paths:
+                    if os.path.exists(path):
+                        img_path = path
+                        break
             
             p = PlayerStats(
-                name=str(row['PlayerName']).strip(),
+                name=player_name,
                 role=role_raw,
-                year=str(row['Year']).strip().split('.')[0],
+                year=year_str,
                 team_origin=str(row['Team']).strip(),
                 MEC=int(row['MEC']), LAN=int(row['LAN']), MAC=int(row['MAC']),
                 VIS=int(row['VIS']), TF=int(row['TF']), POS=int(row['POS']),
