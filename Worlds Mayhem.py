@@ -164,6 +164,15 @@ def parse_excel_data(file_source):
             else:
                 df[col] = pd.to_numeric(df[col], errors='coerce').fillna(90).astype(int)
 
+        # -----------------------------------------------------------
+        # LẤY DANH SÁCH TOÀN BỘ FILE TRONG FOLDER ASSETS (LOWERCASE)
+        # -----------------------------------------------------------
+        assets_files = {}
+        if os.path.exists("assets"):
+            for f in os.listdir("assets"):
+                # Lưu key là tên file viết thường (vd: "2021 faker.png") -> Value là đường dẫn thực tế ("assets/2021 faker.png")
+                assets_files[f.lower()] = os.path.join("assets", f)
+
         all_players: List[PlayerStats] = []
 
         for _, row in df.iterrows():
@@ -172,24 +181,28 @@ def parse_excel_data(file_source):
             year_str = str(row['Year']).strip().split('.')[0]
             
             # -----------------------------------------------------------
-            # LOGIC TỰ ĐỘNG TÌM HÌNH ẢNH "2021 faker.png" TRONG FOLDER assets
+            # LOGIC GHÉP VÀ TÌM ẢNH CHÍNH XÁC (TÊN VIẾT THƯỜNG)
             # -----------------------------------------------------------
             img_path = str(row.get('Image', '')).strip()
             if not img_path or img_path == 'nan':
-                base_name = f"{year_str} {player_name}".lower()
-                possible_paths = [
-                    f"assets/{base_name}.png",
-                    f"assets/{base_name}.jpg",
-                    f"assets/{base_name}.jpeg",
-                    f"assets/{player_name.lower()}.png"
-                ]
+                # Tạo các mẫu tên file viết thường
+                name_lowercase = player_name.lower()
+                target_filename_year = f"{year_str} {name_lowercase}" # vd: "2021 faker"
                 
-                img_path = ""
-                for path in possible_paths:
-                    if os.path.exists(path):
-                        img_path = path
+                matched_path = ""
+                # Duyệt qua các file có trong folder assets
+                for fname_lower, real_path in assets_files.items():
+                    # Bỏ đuôi file để so sánh tên
+                    fname_no_ext = os.path.splitext(fname_lower)[0].strip()
+                    
+                    if fname_no_ext == target_filename_year:
+                        matched_path = real_path
                         break
-            
+                    elif fname_no_ext == name_lowercase: # Dự phòng nếu file chỉ đặt tên là "faker.png"
+                        matched_path = real_path
+
+                img_path = matched_path
+
             p = PlayerStats(
                 name=player_name,
                 role=role_raw,
