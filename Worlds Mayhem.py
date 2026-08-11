@@ -66,7 +66,7 @@ st.markdown("""
         margin: 1px;
     }
 
-    /* Hiệu ứng Fade-in chuẩn Streamlit Callout */
+    /* Hiệu ứng Fade-in cho Live Match Feed */
     @keyframes fadeIn {
         0% { opacity: 0; transform: translateY(4px); }
         100% { opacity: 1; transform: translateY(0); }
@@ -147,11 +147,8 @@ def parse_excel_data(file_source):
         df = pd.read_excel(file_source)
         df.columns = df.columns.str.strip()
 
-        # Nhận diện cột tên tuyển thủ (chấp nhận cả 'Player' lẫn 'PlayerName')
+        # Nhận diện cột tên tuyển thủ (Player hoặc PlayerName)
         player_col = 'Player' if 'Player' in df.columns else ('PlayerName' if 'PlayerName' in df.columns else None)
-        
-        required_cols = ['Team', player_col, 'Role']
-        stat_cols = ['MEC', 'LAN', 'MAC', 'VIS', 'TF', 'POS', 'CLU', 'SMI', 'COM', 'AGG']
         
         if not player_col or any(col not in df.columns for col in ['Team', 'Role']):
             st.error("❌ File Excel thiếu các cột cơ bản (Team, Player/PlayerName, Role).")
@@ -160,6 +157,7 @@ def parse_excel_data(file_source):
         if 'Year' not in df.columns:
             df['Year'] = "2024"
 
+        stat_cols = ['MEC', 'LAN', 'MAC', 'VIS', 'TF', 'POS', 'CLU', 'SMI', 'COM', 'AGG']
         for col in stat_cols:
             if col not in df.columns:
                 df[col] = 90
@@ -171,26 +169,19 @@ def parse_excel_data(file_source):
         for _, row in df.iterrows():
             role_raw = str(row['Role']).strip().upper()
             player_name = str(row[player_col]).strip()
-            
-            # Xử lý năm (loại bỏ phần thập phân nếu có, ví dụ 2021.0 -> 2021)
             year_str = str(row['Year']).strip().split('.')[0]
             
             # -----------------------------------------------------------
-            # LOGIC TỰ ĐỘNG TÌM HÌNH ẢNH THEO CÚ PHÁP: "2021 faker.png"
+            # LOGIC TỰ ĐỘNG TÌM HÌNH ẢNH "2021 faker.png" TRONG FOLDER assets
             # -----------------------------------------------------------
             img_path = str(row.get('Image', '')).strip()
-            
-            # Nếu cột Image trong Excel trống hoặc không tồn tại -> Tự quét trong folder assets
             if not img_path or img_path == 'nan':
-                # Chuẩn hóa tên file: "2021 faker"
                 base_name = f"{year_str} {player_name}".lower()
-                
-                # Thử tìm đuôi .png trước, nếu không có thì thử .jpg / .jpeg
                 possible_paths = [
                     f"assets/{base_name}.png",
                     f"assets/{base_name}.jpg",
                     f"assets/{base_name}.jpeg",
-                    f"assets/{player_name.lower()}.png" # Dự phòng trường hợp file chỉ đặt tên "faker.png"
+                    f"assets/{player_name.lower()}.png"
                 ]
                 
                 img_path = ""
@@ -214,7 +205,7 @@ def parse_excel_data(file_source):
 
         return all_players
     except Exception as e:
-        st.error(f"Lỗi đọc dữ liệu: {e}")
+        st.error(f"Lỗi đọc dữ liệu Excel: {e}")
         return None
 
 def generate_random_opponent_team(team_name: str, all_players: List[PlayerStats]) -> Team:
@@ -242,7 +233,7 @@ def render_player_card(player: PlayerStats, role_label: str):
     """, unsafe_allow_html=True)
 
 # ==========================================
-# 4. SESSION STATE SETUP
+# 4. SESSION STATE & AUTO-LOAD EXCEL
 # ==========================================
 
 st.sidebar.title("📁 Quản Lý Dữ Liệu")
@@ -260,12 +251,16 @@ if "tournament_stage" not in st.session_state:
 if "current_opponent" not in st.session_state:
     st.session_state.current_opponent = None
 
-STAGES = ["Xây Dựng Đội Hình", "Vòng Loại", "Tứ Kết", "Bán Kết", "Chung Kết"]
+# --- NẠP TỰ ĐỘNG PLAYERS_DATA.XLSX KHI KHỞI CHẠY ---
+DEFAULT_EXCEL_PATH = "players_data.xlsx"
+if st.session_state.all_players is None:
+    if os.path.exists(DEFAULT_EXCEL_PATH):
+        st.session_state.all_players = parse_excel_data(DEFAULT_EXCEL_PATH)
 
-uploaded_file = st.sidebar.file_uploader("1. Chọn file Excel (.xlsx)", type=["xlsx", "xls"])
-
-if st.sidebar.button("📥 2. NẠP DỮ LIỆU EXCEL"):
-    target = uploaded_file if uploaded_file else "players_data.xlsx"
+# --- TÙY CHỌN NẠP FILE TỪ SIDEBAR ---
+uploaded_file = st.sidebar.file_uploader("Chọn file Excel khác (.xlsx)", type=["xlsx", "xls"])
+if st.sidebar.button("📥 NẠP LẠI DỮ LIỆU"):
+    target = uploaded_file if uploaded_file else DEFAULT_EXCEL_PATH
     players = parse_excel_data(target)
     if players:
         st.session_state.all_players = players
@@ -276,8 +271,7 @@ if st.sidebar.button("📥 2. NẠP DỮ LIỆU EXCEL"):
         st.sidebar.success("✅ Nạp dữ liệu thành công!")
 
 if not st.session_state.all_players:
-    st.info("👋 **Chào mừng bạn đến với eSports Tournament Simulator!**")
-    st.warning("📌 Vui lòng bấm nút **'📥 2. NẠP DỮ LIỆU EXCEL'** ở thanh bên trái để bắt đầu.")
+    st.error("❌ Không tìm thấy tệp `players_data.xlsx` trong thư mục gốc. Vui lòng tải file Excel lên từ thanh bên trái.")
     st.stop()
 
 # ==========================================
@@ -285,6 +279,7 @@ if not st.session_state.all_players:
 # ==========================================
 
 ROLES_ORDER = ["Top", "Jungle", "Mid", "ADC", "Support"]
+STAGES = ["Xây Dựng Đội Hình", "Vòng Loại", "Tứ Kết", "Bán Kết", "Chung Kết"]
 
 current_role_to_pick = None
 for r in ROLES_ORDER:
@@ -315,7 +310,7 @@ if current_role_to_pick:
             eligible_players = [p for p in st.session_state.all_players if p.role.upper() in valid_keywords]
             
             if not eligible_players:
-                st.error(f"❌ Không tìm thấy tuyển thủ nào thuộc vị trí {current_role_to_pick} trong file Excel!")
+                st.error(f"❌ Không tìm thấy tuyển thủ vị trí {current_role_to_pick} trong danh sách!")
             else:
                 sample_size = min(5, len(eligible_players))
                 st.session_state.current_options = random.sample(eligible_players, sample_size)
@@ -362,7 +357,6 @@ st.header(f"⚔️ VÒNG THI ĐẤU: {stage_name.upper()}")
 OPPONENT_NAMES = {1: "Shadow Strikers", 2: "Cyber Dragons", 3: "Immortal Titans", 4: "Royal Zenith"}
 opp_team_name = OPPONENT_NAMES.get(stage_id, "All-Stars Team")
 
-# Tạo hoặc giữ nguyên đội hình đối thủ cho vòng hiện tại
 if not st.session_state.current_opponent or st.session_state.current_opponent.get("stage") != stage_id:
     opp_team = generate_random_opponent_team(opp_team_name, st.session_state.all_players)
     st.session_state.current_opponent = {"stage": stage_id, "team": opp_team}
@@ -414,7 +408,6 @@ if start_btn:
 
     match_events = []
 
-    # Kho câu thoại
     FIRST_BLOOD_BLUE = [
         "🩸 **CHIẾN CÔNG ĐẦU!** **{killer}** đọc di chuyển cực nhạy, di chuyển ra gank và tiễn **{victim}** lên bảng đếm số!",
         "🩸 **CHIẾN CÔNG ĐẦU!** Solo kill ngoạn mục! **{killer}** outplay hoàn toàn **{victim}** bằng cú Tốc Biến né kỹ năng!"
@@ -440,7 +433,6 @@ if start_btn:
     ELDER_NORMAL_BLUE = ["🐉⚡ **GIÀNH ĐƯỢC RỒNG NGÀN TUỔI!** **{mvp}** mở combat mãn nhãn, **{jungle}** Trừng Phạt gọn gàng sở hữu bùa kết liễu!"]
     ELDER_NORMAL_RED = ["🐉⚡ **ĐỐI THỦ ĂN ĐƯỢC RỒNG NGÀN TUỔI!** **{mvp}** bên đối phương càn quét giao tranh, giúp đối thủ lấy được Bùa Rồng!"]
 
-    # --- SIMULATION ---
     for m in range(3, 16, 3):
         sim.minute = m
         prob_blue = sim._calculate_win_prob(blue.get_phase_power("EARLY") - red.get_phase_power("EARLY"), blue.gold - red.gold)
@@ -537,7 +529,7 @@ if start_btn:
         sim.record_gold_diff()
 
         if winner.towers >= 8 or (winner.gold - loser.gold) > 11000:
-            match_events.append({"text": f"💥 **{clutch_player} TỎA SÁNG RỰC RỠ, HỦY DIỆT NHÀ CHÍNH MANG VỀ CHIẾN THẮNG CHUNG CUỘC!**", "is_good": is_blue_win})
+            match_events.append({"text": f"💥 **{clutch_player} TỎA SÁNG RỰC RỠ, HỦY DIỆN NHÀ CHÍNH MANG VỀ CHIẾN THẮNG CHUNG CUỘC!**", "is_good": is_blue_win})
             winner_team = winner
             break
 
@@ -546,7 +538,7 @@ if start_btn:
         is_blue_win = (winner_team == blue)
         match_events.append({"text": f"Trận đấu kết thúc. Đội của bạn {'giành chiến thắng' if is_blue_win else 'bị đánh bại'} nhờ chênh lệch tài nguyên!", "is_good": is_blue_win})
 
-    # --- PHASE 2: DISPLAY LIVE MATCH FEED DÒNG NGANG ---
+    # --- LIVE MATCH FEED DÒNG NGANG ---
     st.subheader("📡 Live Match Feed")
     feed_container = st.container()
 
