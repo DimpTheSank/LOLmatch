@@ -4,6 +4,7 @@ import random
 import math
 import time
 import os
+import base64
 from dataclasses import dataclass
 from typing import Dict, List
 
@@ -36,7 +37,7 @@ st.markdown("""
     }
     .player-avatar {
         width: 100%;
-        height: 105px;
+        height: 120px;
         object-fit: cover;
         border-radius: 6px;
         border: 1px solid #334155;
@@ -131,7 +132,7 @@ class StreamlitMatchSimulator:
         self.gold_history.append({"Minute": self.minute, f"Chênh lệch Vàng ({self.blue.name} - {self.red.name})": diff})
 
 # ==========================================
-# 3. HELPER FUNCTIONS
+# 3. HELPER FUNCTIONS & IMAGE LOADER
 # ==========================================
 
 ROLE_ALIASES = {
@@ -142,12 +143,24 @@ ROLE_ALIASES = {
     "Support": ["SUPPORT", "SUP", "SPT"]
 }
 
+def get_image_base64(image_path: str) -> str:
+    """Đọc file ảnh cục bộ và chuyển đổi sang dạng chuỗi Base64 để nhúng vào HTML"""
+    if image_path and os.path.exists(image_path):
+        try:
+            with open(image_path, "rb") as img_file:
+                encoded = base64.b64encode(img_file.read()).decode()
+                ext = os.path.splitext(image_path)[1].lower().replace('.', '')
+                if ext == 'jpg': ext = 'jpeg'
+                return f"data:image/{ext};base64,{encoded}"
+        except Exception:
+            pass
+    return "https://via.placeholder.com/150/1e293b/fbbf24?text=No+Image"
+
 def parse_excel_data(file_source):
     try:
         df = pd.read_excel(file_source)
         df.columns = df.columns.str.strip()
 
-        # Nhận diện cột tên tuyển thủ (Player hoặc PlayerName)
         player_col = 'Player' if 'Player' in df.columns else ('PlayerName' if 'PlayerName' in df.columns else None)
         
         if not player_col or any(col not in df.columns for col in ['Team', 'Role']):
@@ -164,13 +177,10 @@ def parse_excel_data(file_source):
             else:
                 df[col] = pd.to_numeric(df[col], errors='coerce').fillna(90).astype(int)
 
-        # -----------------------------------------------------------
-        # LẤY DANH SÁCH TOÀN BỘ FILE TRONG FOLDER ASSETS (LOWERCASE)
-        # -----------------------------------------------------------
+        # Quét thư mục assets để lập bản đồ tên file (chữ thường)
         assets_files = {}
         if os.path.exists("assets"):
             for f in os.listdir("assets"):
-                # Lưu key là tên file viết thường (vd: "2021 faker.png") -> Value là đường dẫn thực tế ("assets/2021 faker.png")
                 assets_files[f.lower()] = os.path.join("assets", f)
 
         all_players: List[PlayerStats] = []
@@ -180,25 +190,19 @@ def parse_excel_data(file_source):
             player_name = str(row[player_col]).strip()
             year_str = str(row['Year']).strip().split('.')[0]
             
-            # -----------------------------------------------------------
-            # LOGIC GHÉP VÀ TÌM ẢNH CHÍNH XÁC (TÊN VIẾT THƯỜNG)
-            # -----------------------------------------------------------
+            # Khớp file ảnh dạng "2014 looper.png" hoặc "looper.png"
             img_path = str(row.get('Image', '')).strip()
             if not img_path or img_path == 'nan':
-                # Tạo các mẫu tên file viết thường
                 name_lowercase = player_name.lower()
-                target_filename_year = f"{year_str} {name_lowercase}" # vd: "2021 faker"
+                target_filename_year = f"{year_str} {name_lowercase}"
                 
                 matched_path = ""
-                # Duyệt qua các file có trong folder assets
                 for fname_lower, real_path in assets_files.items():
-                    # Bỏ đuôi file để so sánh tên
                     fname_no_ext = os.path.splitext(fname_lower)[0].strip()
-                    
                     if fname_no_ext == target_filename_year:
                         matched_path = real_path
                         break
-                    elif fname_no_ext == name_lowercase: # Dự phòng nếu file chỉ đặt tên là "faker.png"
+                    elif fname_no_ext == name_lowercase:
                         matched_path = real_path
 
                 img_path = matched_path
@@ -230,11 +234,11 @@ def generate_random_opponent_team(team_name: str, all_players: List[PlayerStats]
     return Team(name=team_name, players=random_players)
 
 def render_player_card(player: PlayerStats, role_label: str):
-    avatar_src = player.image_url if os.path.exists(player.image_url) else "https://raw.githubusercontent.com/streamlit/streamlit/main/docs/static/logo.png"
+    avatar_src = get_image_base64(player.image_url)
     
     st.markdown(f"""
     <div class="player-card">
-        <img src="{avatar_src}" class="player-avatar" onerror="this.src='https://via.placeholder.com/150/1e293b/fbbf24?text={player.name}';">
+        <img src="{avatar_src}" class="player-avatar">
         <div class="player-name">{player.name}</div>
         <div class="player-sub"><b>[{player.year}]</b> <b>[{role_label}]</b> {player.team_origin}</div>
         <div>
@@ -264,13 +268,12 @@ if "tournament_stage" not in st.session_state:
 if "current_opponent" not in st.session_state:
     st.session_state.current_opponent = None
 
-# --- NẠP TỰ ĐỘNG PLAYERS_DATA.XLSX KHI KHỞI CHẠY ---
+# Tự động nạp dữ liệu từ file players_data.xlsx
 DEFAULT_EXCEL_PATH = "players_data.xlsx"
 if st.session_state.all_players is None:
     if os.path.exists(DEFAULT_EXCEL_PATH):
         st.session_state.all_players = parse_excel_data(DEFAULT_EXCEL_PATH)
 
-# --- TÙY CHỌN NẠP FILE TỪ SIDEBAR ---
 uploaded_file = st.sidebar.file_uploader("Chọn file Excel khác (.xlsx)", type=["xlsx", "xls"])
 if st.sidebar.button("📥 NẠP LẠI DỮ LIỆU"):
     target = uploaded_file if uploaded_file else DEFAULT_EXCEL_PATH
@@ -284,7 +287,7 @@ if st.sidebar.button("📥 NẠP LẠI DỮ LIỆU"):
         st.sidebar.success("✅ Nạp dữ liệu thành công!")
 
 if not st.session_state.all_players:
-    st.error("❌ Không tìm thấy tệp `players_data.xlsx` trong thư mục gốc. Vui lòng tải file Excel lên từ thanh bên trái.")
+    st.error("❌ Không tìm thấy tệp `players_data.xlsx` trong thư mục gốc.")
     st.stop()
 
 # ==========================================
